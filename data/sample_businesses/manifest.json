@@ -1,0 +1,32 @@
+{
+  "businesses": [
+    {
+      "key": "healthy",
+      "label": "Brew & Bloom Cafe (Healthy SME)",
+      "description": "Profitable, well-capitalized cafe with strong liquidity, low leverage and steady cash flow. Expected outcome: LOW risk, Potentially eligible.",
+      "doc_dir": "healthy",
+      "files": ["income_statement.txt", "balance_sheet.txt", "bank_statement.csv", "invoices.txt"]
+    },
+    {
+      "key": "medium_risk",
+      "label": "Nordic Timber Works (Medium-risk SME)",
+      "description": "Thin margins, tight liquidity and high leverage after a soft year. Expected outcome: MEDIUM risk, Manual review / Elevated risk.",
+      "doc_dir": "medium_risk",
+      "files": ["income_statement.txt", "balance_sheet.txt", "cash_flow_statement.txt"]
+    },
+    {
+      "key": "high_risk",
+      "label": "Apex Gadgets Ltd (High-risk SME)",
+      "description": "Net losses, negative operating cash flow, negative equity, overdue receivables and a cross-document inconsistency. Expected outcome: HIGH risk, Not recommended.",
+      "doc_dir": "high_risk",
+      "files": ["income_statement.txt", "balance_sheet.txt", "invoices.txt"]
+    },
+    {
+      "key": "incomplete",
+      "label": "TechNova Labs (Incomplete submission)",
+      "description": "A single sparse invoice with no financial statements. Expected outcome: INCONCLUSIVE, Insufficient data.",
+      "doc_dir": "incomplete",
+      "files": ["invoice.txt"]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# Minimal compose file: build the image and run the API on :8000.
+# Runtime config is read from .env if present. Everything is optional — the
+# default mock Gemma backend needs no keys, so the app runs with no .env at all.
+#
+#   docker compose up --build      # then open http://localhost:8000/
+services:
+  fintrust-gemma:
+    build: .
+    image: fintrust-gemma
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped

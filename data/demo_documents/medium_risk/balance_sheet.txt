@@ -1,0 +1,20 @@
+Nordic Timber Works — Balance Sheet
+Document Type: Balance Sheet
+Business Name: Nordic Timber Works
+Reporting Period: FY2025
+Currency: USD
+
+Current Assets: 520,000
+Inventory: 300,000
+Cash Balance: 60,000
+Accounts Receivable: 380,000
+Total Assets: 1,600,000
+
+Current Liabilities: 480,000
+Total Liabilities: 1,150,000
+Existing Debt: 820,000
+Monthly Debt Payments: 14,000
+
+Total Equity: 450,000
+
+(Figures are illustrative and fictional — demo data only.)

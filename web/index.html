@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FinTrust Gemma — SME Credit Intelligence</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --panel: #ffffff;
+    --panel-2: #fbfcfe;
+    --border: #e3e8f0;
+    --text: #1a2233;
+    --muted: #667085;
+    --muted-2: #98a2b3;
+    --brand: #2f5bea;
+    --brand-2: #1e3a8a;
+    --green: #12805c;
+    --green-bg: #e6f6ef;
+    --amber: #b7791f;
+    --amber-bg: #fdf3e0;
+    --red: #c0392b;
+    --red-bg: #fdecea;
+    --slate-bg: #eef1f6;
+    --shadow: 0 1px 3px rgba(16,24,40,.06), 0 8px 24px rgba(16,24,40,.06);
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.55;
+    min-height: 100vh;
+    padding: 28px 18px 72px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  a { color: var(--brand); }
+
+  header.app { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+  .logo-mark {
+    width: 42px; height: 42px; border-radius: 11px; flex: none;
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-2) 100%);
+    display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 18px;
+    box-shadow: var(--shadow);
+  }
+  header.app h1 { font-size: 22px; margin: 0; letter-spacing: -0.2px; }
+  header.app p { color: var(--muted); margin: 2px 0 0; font-size: 13.5px; }
+  .subhead { color: var(--muted); font-size: 14px; margin: 0 0 22px; max-width: 760px; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+    padding: 20px; margin-bottom: 18px;
+  }
+  .card h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .6px;
+    color: var(--muted); margin: 0 0 14px; font-weight: 700; }
+  .card h2 .sub { text-transform: none; letter-spacing: 0; color: var(--muted-2); font-weight: 500; }
+
+  /* Upload */
+  .dropzone {
+    border: 2px dashed var(--border); border-radius: 12px; padding: 26px;
+    text-align: center; color: var(--muted); cursor: pointer; transition: .15s;
+    background: var(--panel-2);
+  }
+  .dropzone.drag { border-color: var(--brand); background: #eef3ff; color: var(--brand-2); }
+  .dropzone strong { color: var(--text); }
+  .filelist { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .filelist li { background: var(--slate-bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .filelist button { border: none; background: none; color: var(--muted-2); cursor: pointer; font-size: 15px; line-height: 1; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
+  select, button { font-family: inherit; font-size: 14px; }
+  select {
+    background: #fff; color: var(--text); border: 1px solid var(--border);
+    border-radius: 9px; padding: 10px 12px; min-width: 240px; outline: none;
+  }
+  button.btn {
+    border: none; border-radius: 9px; padding: 11px 18px; font-weight: 650; cursor: pointer;
+    background: var(--brand); color: #fff; transition: .15s;
+  }
+  button.btn:hover { background: var(--brand-2); }
+  button.btn.secondary { background: var(--slate-bg); color: var(--text); border: 1px solid var(--border); }
+  button.btn.secondary:hover { background: #e4e9f2; }
+  button.btn:disabled { opacity: .55; cursor: not-allowed; }
+  .hint { color: var(--muted-2); font-size: 12.5px; margin-top: 8px; }
+
+  /* Progress + errors */
+  #progress { display: none; align-items: center; gap: 12px; color: var(--brand-2); font-size: 14px; }
+  .spinner { width: 18px; height: 18px; border: 3px solid #c9d6f7; border-top-color: var(--brand);
+    border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .banner { display: none; border-radius: 10px; padding: 12px 14px; font-size: 14px; margin-bottom: 16px; }
+  .banner.error { display: block; background: var(--red-bg); color: var(--red); border: 1px solid #f3c4bf; }
+
+  #results { display: none; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 820px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+
+  /* Scores */
+  .score-head { display: flex; gap: 18px; flex-wrap: wrap; }
+  .gauge-card { flex: 1 1 260px; }
+  .gauge { position: relative; width: 100%; max-width: 260px; margin: 0 auto; }
+  .gauge .val { position: absolute; left: 0; right: 0; top: 52%; text-align: center; }
+  .gauge .val .num { font-size: 40px; font-weight: 800; letter-spacing: -1px; }
+  .gauge .val .lbl { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; }
+  .pill.LOW { background: var(--green-bg); color: var(--green); }
+  .pill.MEDIUM { background: var(--amber-bg); color: var(--amber); }
+  .pill.HIGH { background: var(--red-bg); color: var(--red); }
+  .pill.INCONCLUSIVE { background: var(--slate-bg); color: var(--muted); }
+
+  .healthbar { height: 12px; border-radius: 999px; background: var(--slate-bg); overflow: hidden; margin-top: 8px; }
+  .healthbar > span { display: block; height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #f0a33c, #12805c); }
+
+  /* Recommendation */
+  .rec { border-left: 4px solid var(--brand); padding-left: 14px; }
+  .rec .decision { font-size: 19px; font-weight: 750; }
+  .rec .amount { font-size: 15px; color: var(--green); font-weight: 700; margin-top: 2px; }
+  .rec ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
+
+  /* Metric cards */
+  .metric { background: var(--panel-2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px; }
+  .metric .k { font-size: 12px; color: var(--muted); }
+  .metric .v { font-size: 20px; font-weight: 750; margin-top: 2px; }
+  .metric .v.na { color: var(--muted-2); font-weight: 500; font-size: 15px; }
+
+  /* Flags & findings */
+  .flag { border: 1px solid var(--border); border-left: 4px solid var(--muted-2); border-radius: 10px;
+    padding: 11px 14px; margin-bottom: 10px; background: var(--panel-2); }
+  .flag.HIGH { border-left-color: var(--red); }
+  .flag.MEDIUM { border-left-color: var(--amber); }
+  .flag.LOW { border-left-color: var(--brand); }
+  .flag .top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .flag .msg { font-weight: 600; font-size: 14px; }
+  .flag .meta { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+  .badge.HIGH { background: var(--red-bg); color: var(--red); }
+  .badge.MEDIUM { background: var(--amber-bg); color: var(--amber); }
+  .badge.LOW { background: #e8effe; color: var(--brand); }
+  .badge.INFO { background: var(--slate-bg); color: var(--muted); }
+  .empty { color: var(--muted-2); font-size: 13.5px; font-style: italic; }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 650; font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .src { color: var(--muted-2); font-size: 11.5px; }
+  .evidence { color: var(--muted); font-size: 11.5px; font-style: italic; }
+
+  details.trace summary { cursor: pointer; color: var(--brand); font-weight: 600; font-size: 13.5px; }
+  details.trace[open] summary { margin-bottom: 10px; }
+
+  .kv { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px dashed var(--border); font-size: 13.5px; }
+  .kv:last-child { border-bottom: none; }
+  .kv .kk { color: var(--muted); }
+
+  .disclaimer { font-size: 12.5px; color: var(--muted); background: var(--slate-bg);
+    border-radius: 10px; padding: 12px 14px; border: 1px solid var(--border); }
+  footer { text-align: center; color: var(--muted-2); font-size: 12px; margin-top: 26px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 12px; background: var(--slate-bg); border-radius: 6px; padding: 3px 9px; color: var(--muted); }
+  .narr { font-size: 15px; line-height: 1.65; }
+  .prov { font-size: 12px; color: var(--muted-2); margin-top: 8px; }
+  code { background: var(--slate-bg); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="app">
+    <div class="logo-mark">₣</div>
+    <div>
+      <h1>FinTrust Gemma</h1>
+      <p>Explainable SME credit underwriting &amp; financial-document intelligence — powered by Gemma&nbsp;4</p>
+    </div>
+  </header>
+  <p class="subhead">
+    Upload SME financial documents (invoices, bank statements, balance sheets, income &amp; cash-flow
+    statements). Gemma&nbsp;4 extracts the figures; deterministic Python computes every ratio, applies
+    transparent rules and an Isolation-Forest anomaly check, and produces an explainable risk report with a
+    cautious lending recommendation. Facts, calculations, rule findings, ML output and the AI narrative are
+    kept clearly separated.
+  </p>
+
+  <div class="banner error" id="errorBanner"></div>
+
+  <!-- Input -->
+  <div class="card">
+    <h2>1 · Provide documents</h2>
+    <div class="dropzone" id="dropzone">
+      <div>⬆︎ <strong>Drag &amp; drop</strong> files here, or <strong>click to browse</strong></div>
+      <div class="hint">PDF, CSV, XLSX, PNG, JPG, TXT · up to <span id="maxMb">15</span> MB each</div>
+      <input type="file" id="fileInput" multiple hidden
+             accept=".pdf,.csv,.xlsx,.png,.jpg,.jpeg,.txt" />
+    </div>
+    <ul class="filelist" id="fileList"></ul>
+
+    <div class="controls">
+      <button class="btn" id="analyzeBtn">Analyze uploaded documents</button>
+      <span style="color:var(--muted-2);font-size:13px;">or try a bundled example →</span>
+      <select id="demoSelect"><option value="">Loading demo businesses…</option></select>
+      <button class="btn secondary" id="demoBtn">Run demo</button>
+    </div>
+    <div class="controls" style="margin-top:14px;">
+      <div id="progress"><span class="spinner"></span><span id="progressText">Analyzing…</span></div>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div id="results">
+    <!-- Identity + scores -->
+    <div class="card">
+      <h2>Business summary</h2>
+      <div id="identity" style="margin-bottom:16px;"></div>
+      <div class="score-head">
+        <div class="gauge-card">
+          <div class="gauge" id="gauge"></div>
+          <div style="text-align:center;margin-top:6px;"><span class="pill" id="riskPill"></span></div>
+        </div>
+        <div class="gauge-card">
+          <div class="metric" style="height:100%;">
+            <div class="k">Business-health score <span class="src">(0 weak · 100 strong)</span></div>
+            <div class="v" id="healthNum">–</div>
+            <div class="healthbar"><span id="healthBar"></span></div>
+            <div class="k" style="margin-top:12px;">Data completeness &amp; confidence</div>
+            <div class="v" id="completeNum" style="font-size:16px;">–</div>
+            <div class="healthbar" style="background:var(--slate-bg);"><span id="completeBar" style="background:linear-gradient(90deg,#c0392b,#f0a33c,#12805c);"></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Recommendation -->
+    <div class="card">
+      <h2>Lending recommendation <span class="sub">— decision support only</span></h2>
+      <div class="rec" id="recommendation"></div>
+    </div>
+
+    <!-- Gemma narrative -->
+    <div class="card" id="narrativeCard">
+      <h2>Gemma analyst narrative <span class="sub">— AI-written, grounded in the metrics below</span></h2>
+      <div class="narr" id="narrative"></div>
+      <div class="prov" id="narrativeProv"></div>
+    </div>
+
+    <!-- Metrics -->
+    <div class="card">
+      <h2>Financial metrics <span class="sub">— computed by deterministic Python functions</span></h2>
+      <div class="grid-3" id="metrics"></div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Flags -->
+      <div class="card">
+        <h2>Risk flags <span class="sub">— rule-based findings</span></h2>
+        <div id="flags"></div>
+      </div>
+      <!-- Cross-doc -->
+      <div class="card">
+        <h2>Cross-document consistency</h2>
+        <div id="crossDocs"></div>
+      </div>
+    </div>
+
+    <!-- Score breakdown -->
+    <div class="card">
+      <h2>Explainable score breakdown</h2>
+      <div id="breakdown"></div>
+    </div>
+
+    <!-- Extraction -->
+    <div class="card">
+      <h2>Extracted financials <span class="sub">— facts read from documents (with source &amp; evidence)</span></h2>
+      <div style="overflow-x:auto;"><table id="extractTable"></table></div>
+      <div style="margin-top:12px;"><strong style="font-size:13px;color:var(--muted);">Documents processed</strong>
+        <div id="docList" class="chips" style="margin-top:6px;"></div></div>
+    </div>
+
+    <!-- Data quality -->
+    <div class="card">
+      <h2>Data quality</h2>
+      <div id="dataQuality"></div>
+    </div>
+
+    <!-- Function trace -->
+    <div class="card">
+      <h2>Deterministic function-call trace</h2>
+      <details class="trace">
+        <summary id="traceSummary">Show function calls</summary>
+        <div style="overflow-x:auto;"><table id="traceTable"></table></div>
+      </details>
+    </div>
+
+    <div class="disclaimer" id="disclaimer"></div>
+  </div>
+
+  <footer>FinTrust Gemma · SME &amp; Financial AI · Prototype — not financial, legal or lending advice.</footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let selectedFiles = [];
+
+// ---------- helpers ----------
+function fmtNum(v, opts = {}) {
+  if (v === null || v === undefined) return null;
+  const { pct = false, money = false, dp = 2 } = opts;
+  let n = Number(v);
+  if (Number.isNaN(n)) return null;
+  if (money) return n.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  let s = n.toLocaleString(undefined, { maximumFractionDigits: dp });
+  return pct ? s + "%" : s;
+}
+function el(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html !== undefined) e.innerHTML = html;
+  return e;
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;" }[c])); }
+function showError(msg) { const b = $("errorBanner"); b.textContent = msg; b.style.display = "block"; }
+function clearError() { $("errorBanner").style.display = "none"; }
+
+// ---------- upload UI ----------
+const dz = $("dropzone");
+dz.addEventListener("click", () => $("fileInput").click());
+dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+dz.addEventListener("drop", (e) => {
+  e.preventDefault(); dz.classList.remove("drag");
+  addFiles(e.dataTransfer.files);
+});
+$("fileInput").addEventListener("change", (e) => addFiles(e.target.files));
+function addFiles(list) {
+  for (const f of list) selectedFiles.push(f);
+  renderFileList();
+}
+function renderFileList() {
+  const ul = $("fileList"); ul.innerHTML = "";
+  selectedFiles.forEach((f, i) => {
+    const li = el("li", null, `📄 ${esc(f.name)} <span class="src">${(f.size/1024).toFixed(0)} KB</span>`);
+    const btn = el("button", null, "✕");
+    btn.onclick = () => { selectedFiles.splice(i, 1); renderFileList(); };
+    li.appendChild(btn); ul.appendChild(li);
+  });
+}
+
+// ---------- run ----------
+function setBusy(on, text) {
+  $("progress").style.display = on ? "flex" : "none";
+  if (text) $("progressText").textContent = text;
+  $("analyzeBtn").disabled = on; $("demoBtn").disabled = on;
+}
+async function handle(promise) {
+  clearError(); setBusy(true);
+  try {
+    const res = await promise;
+    if (!res.ok) {
+      let detail = "Request failed (" + res.status + ").";
+      try { const j = await res.json(); detail = j.detail || JSON.stringify(j); } catch (_) {}
+      throw new Error(detail);
+    }
+    const report = await res.json();
+    render(report);
+    $("results").style.display = "block";
+    $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) {
+    showError(e.message || String(e));
+  } finally {
+    setBusy(false);
+  }
+}
+$("analyzeBtn").onclick = () => {
+  if (!selectedFiles.length) { showError("Add at least one document, or run a demo business."); return; }
+  const fd = new FormData();
+  selectedFiles.forEach(f => fd.append("files", f));
+  handle(fetch("/analyze", { method: "POST", body: fd }));
+};
+$("demoBtn").onclick = () => {
+  const business = $("demoSelect").value || null;
+  handle(fetch("/demo", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ business }) }));
+};
+
+// ---------- rendering ----------
+function render(r) {
+  renderIdentity(r);
+  renderGauge(r.credit_risk_score, r.risk_level);
+  renderHealth(r);
+  renderRecommendation(r.recommendation);
+  renderNarrative(r);
+  renderMetrics(r.metrics);
+  renderFlags(r.flags);
+  renderCrossDocs(r.cross_document_findings);
+  renderBreakdown(r.score_breakdown);
+  renderExtraction(r.extracted_financials, r.documents);
+  renderDataQuality(r.data_quality);
+  renderTrace(r.function_calls);
+  $("disclaimer").textContent = r.recommendation.disclaimer;
+}
+
+function renderIdentity(r) {
+  const b = r.business;
+  $("identity").innerHTML =
+    `<div style="display:flex;flex-wrap:wrap;gap:22px;align-items:baseline;">
+      <div><div class="src">Business</div><div style="font-size:18px;font-weight:750;">${esc(b.name || "Unknown")}</div></div>
+      <div><div class="src">Reporting period</div><div>${esc(b.reporting_period || "—")}</div></div>
+      <div><div class="src">Currency</div><div>${esc(b.currency || "—")}</div></div>
+      <div><div class="src">Gemma backend</div><div>${esc(r.gemma_backend || "—")}</div></div>
+    </div>`;
+}
+
+function renderGauge(score, level) {
+  const colors = { LOW: "#12805c", MEDIUM: "#b7791f", HIGH: "#c0392b", INCONCLUSIVE: "#98a2b3" };
+  const color = colors[level] || "#98a2b3";
+  const shown = level === "INCONCLUSIVE" ? "n/a" : score;
+  const frac = Math.max(0, Math.min(100, score)) / 100;
+  const r = 90, circ = Math.PI * r;
+  const dash = circ * frac;
+  $("gauge").innerHTML =
+    `<svg viewBox="0 0 260 140" width="100%">
+       <path d="M40 120 A90 90 0 0 1 220 120" fill="none" stroke="#eef1f6" stroke-width="18" stroke-linecap="round"/>
+       <path d="M40 120 A90 90 0 0 1 220 120" fill="none" stroke="${color}" stroke-width="18"
+             stroke-linecap="round" stroke-dasharray="${dash} ${circ}"/>
+     </svg>
+     <div class="val"><div class="num" style="color:${color}">${shown}</div>
+       <div class="lbl">Credit-risk score</div></div>`;
+  const pill = $("riskPill"); pill.className = "pill " + level; pill.textContent = level;
+}
+
+function renderHealth(r) {
+  $("healthNum").textContent = r.business_health_score;
+  $("healthBar").style.width = r.business_health_score + "%";
+  const pct = Math.round((r.data_quality.completeness || 0) * 100);
+  $("completeNum").textContent = pct + "% complete · " + r.data_quality.confidence + " confidence";
+  $("completeBar").style.width = pct + "%";
+}
+
+function renderRecommendation(rec) {
+  let html = `<div class="decision">${esc(rec.decision)}</div>`;
+  if (rec.suggested_loan_amount != null)
+    html += `<div class="amount">Indicative facility: ${esc(rec.currency || "")} ${fmtNum(rec.suggested_loan_amount, { money: true })}</div>`;
+  if (rec.rationale) html += `<div class="src" style="margin-top:6px;">${esc(rec.rationale)}</div>`;
+  if (rec.conditions && rec.conditions.length) {
+    html += "<ul>" + rec.conditions.map(c => `<li>${esc(c)}</li>`).join("") + "</ul>";
+  }
+  $("recommendation").innerHTML = html;
+}
+
+function renderNarrative(r) {
+  if (r.gemma_narrative) {
+    $("narrative").textContent = r.gemma_narrative;
+    $("narrativeProv").textContent = "Written by the '" + (r.gemma_backend || "mock") +
+      "' Gemma backend from the deterministic metrics and flags above — no new figures were introduced.";
+    $("narrativeCard").style.display = "block";
+  } else {
+    $("narrativeCard").style.display = "none";
+  }
+}
+
+const METRIC_DEFS = [
+  ["revenue", "Revenue", { money: true }],
+  ["revenue_growth", "Revenue growth", { pct: true, dp: 1 }],
+  ["gross_margin", "Gross margin", { pct: true, dp: 1 }],
+  ["net_profit_margin", "Net margin", { pct: true, dp: 1 }],
+  ["operating_margin", "Operating margin", { pct: true, dp: 1 }],
+  ["current_ratio", "Current ratio", { dp: 2 }],
+  ["quick_ratio", "Quick ratio", { dp: 2 }],
+  ["working_capital", "Working capital", { money: true }],
+  ["debt_to_equity", "Debt / equity", { dp: 2 }],
+  ["debt_to_assets", "Debt / assets", { dp: 2 }],
+  ["debt_service_coverage_ratio", "DSCR", { dp: 2 }],
+  ["operating_cash_flow", "Operating cash flow", { money: true }],
+  ["cash_flow_coverage", "Cash-flow coverage", { dp: 2 }],
+  ["overdue_invoice_ratio", "Overdue invoices", { pct: true, dp: 1 }],
+  ["expense_ratio", "Expense ratio", { dp: 2 }],
+  ["cash_reserve_coverage_months", "Cash runway (months)", { dp: 1 }],
+  ["transaction_volatility", "Cash-flow volatility", { dp: 2 }],
+  ["revenue_concentration", "Revenue concentration", { dp: 2 }],
+];
+function renderMetrics(m) {
+  const wrap = $("metrics"); wrap.innerHTML = "";
+  for (const [key, label, opts] of METRIC_DEFS) {
+    const val = fmtNum(m[key], opts);
+    const card = el("div", "metric");
+    card.innerHTML = `<div class="k">${label}</div>` +
+      (val === null ? `<div class="v na">n/a</div>` : `<div class="v">${val}</div>`);
+    wrap.appendChild(card);
+  }
+}
+
+function renderFlags(flags) {
+  const wrap = $("flags"); wrap.innerHTML = "";
+  if (!flags || !flags.length) { wrap.appendChild(el("div", "empty", "No risk rules were triggered on the observed data.")); return; }
+  flags.sort((a, b) => b.points - a.points);
+  for (const f of flags) {
+    const d = el("div", "flag " + (f.severity || "MEDIUM"));
+    d.innerHTML =
+      `<div class="top"><span class="msg">${esc(f.message)}</span>
+        <span class="badge ${f.severity}">+${f.points} · ${f.severity}</span></div>
+       <div class="meta">Feature <code>${esc(f.feature)}</code>` +
+      (f.observed_value != null ? ` · observed ${fmtNum(f.observed_value, { dp: 2 })}` : "") +
+      (f.threshold != null ? ` · threshold ${fmtNum(f.threshold, { dp: 2 })}` : "") +
+      (f.source ? ` · ${esc(f.source)}` : "") + `</div>`;
+    wrap.appendChild(d);
+  }
+}
+
+function renderCrossDocs(items) {
+  const wrap = $("crossDocs"); wrap.innerHTML = "";
+  if (!items || !items.length) { wrap.appendChild(el("div", "empty", "No cross-document inconsistencies detected (or only one document provided).")); return; }
+  for (const c of items) {
+    const d = el("div", "flag " + (c.severity === "INFO" ? "LOW" : c.severity));
+    d.innerHTML = `<div class="top"><span class="msg">${esc(c.message)}</span>
+      <span class="badge ${c.severity}">${esc(c.severity)}</span></div>` +
+      `<div class="meta">${esc(c.type)}${c.documents && c.documents.length ? " · " + c.documents.map(esc).join(", ") : ""}</div>`;
+    wrap.appendChild(d);
+  }
+}
+
+function renderBreakdown(bd) {
+  const wrap = $("breakdown");
+  let html = `<div class="grid-2"><div>`;
+  html += `<div class="kv"><span class="kk">Rule penalty total</span><span>+${fmtNum(bd.rule_penalty_total, { dp: 1 })}</span></div>`;
+  html += `<div class="kv"><span class="kk">Isolation-Forest anomaly score</span><span>${fmtNum(bd.anomaly_score, { dp: 1 })}/100</span></div>`;
+  html += `<div class="kv"><span class="kk">Anomaly contribution (weight ${bd.anomaly_weight})</span><span>+${fmtNum(bd.anomaly_contribution, { dp: 1 })}</span></div>`;
+  if (bd.supervised_prob != null)
+    html += `<div class="kv"><span class="kk">Supervised P(default) contribution</span><span>+${fmtNum(bd.supervised_contribution, { dp: 1 })}</span></div>`;
+  html += `<div class="kv"><span class="kk">Completeness factor (anomaly down-weight)</span><span>×${fmtNum(bd.completeness_factor, { dp: 2 })}</span></div>`;
+  html += `<div class="kv"><span class="kk">Raw total (before clamp)</span><span>${fmtNum(bd.raw_total, { dp: 1 })}</span></div>`;
+  html += `</div><div>`;
+  html += `<div class="src" style="margin-bottom:6px;">Business-health components (0–100 per dimension)</div>`;
+  const comp = bd.health_components || {};
+  if (Object.keys(comp).length === 0) html += `<div class="empty">No health dimensions observed.</div>`;
+  for (const [k, v] of Object.entries(comp)) {
+    html += `<div class="kv"><span class="kk">${esc(k)}</span><span>${fmtNum(v, { dp: 0 })}</span></div>`;
+  }
+  html += `</div></div>`;
+  wrap.innerHTML = html;
+}
+
+function renderExtraction(ef, docs) {
+  const t = $("extractTable");
+  let rows = `<tr><th>Field</th><th class="num">Value</th><th>Currency</th><th>Source</th><th>Evidence</th></tr>`;
+  const items = ef.line_items || {};
+  const keys = Object.keys(items);
+  if (!keys.length) rows += `<tr><td colspan="5" class="empty">No financial values were extracted.</td></tr>`;
+  for (const k of keys) {
+    const v = items[k];
+    rows += `<tr><td>${esc(k.replace(/_/g, " "))}</td>` +
+      `<td class="num">${v.value != null ? fmtNum(v.value, { money: true }) : "—"}</td>` +
+      `<td>${esc(v.currency || "")}</td>` +
+      `<td class="src">${esc(v.source_document || "")}</td>` +
+      `<td class="evidence">${esc(v.evidence || "")}</td></tr>`;
+  }
+  t.innerHTML = rows;
+
+  const dl = $("docList"); dl.innerHTML = "";
+  (docs || []).forEach(d => {
+    const chip = el("span", "chip", `${esc(d.filename)} · ${esc(d.document_type.replace(/_/g, " "))}`);
+    dl.appendChild(chip);
+  });
+}
+
+function renderDataQuality(dq) {
+  let html = `<div class="kv"><span class="kk">Documents processed</span><span>${dq.documents_processed}</span></div>`;
+  html += `<div class="kv"><span class="kk">Completeness</span><span>${Math.round((dq.completeness||0)*100)}%</span></div>`;
+  html += `<div class="kv"><span class="kk">Confidence</span><span>${dq.confidence}</span></div>`;
+  if (dq.missing_fields && dq.missing_fields.length) {
+    html += `<div style="margin-top:10px;"><div class="src">Missing / not observed (reduces confidence, not risk):</div>
+      <div class="chips" style="margin-top:6px;">${dq.missing_fields.map(f => `<span class="chip">${esc(f)}</span>`).join("")}</div></div>`;
+  }
+  if (dq.warnings && dq.warnings.length) {
+    html += `<div style="margin-top:10px;"><div class="src">Warnings:</div><ul style="margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--muted);">` +
+      dq.warnings.map(w => `<li>${esc(w)}</li>`).join("") + `</ul></div>`;
+  }
+  $("dataQuality").innerHTML = html;
+}
+
+function renderTrace(calls) {
+  $("traceSummary").textContent = `Show ${calls.length} function call${calls.length === 1 ? "" : "s"}`;
+  let rows = `<tr><th>Function</th><th>Inputs</th><th class="num">Output</th><th>Status</th></tr>`;
+  for (const c of calls) {
+    const inputs = Object.entries(c.inputs || {})
+      .map(([k, v]) => `${k}=${v == null ? "∅" : fmtNum(v, { dp: 2 })}`).join(", ");
+    rows += `<tr><td><code>${esc(c.name)}</code></td><td class="src">${esc(inputs)}</td>` +
+      `<td class="num">${c.output == null ? "—" : fmtNum(c.output, { dp: 3 })}</td>` +
+      `<td>${c.status === "ok" ? "✓" : `<span class="src">skipped</span>`}</td></tr>`;
+  }
+  $("traceTable").innerHTML = rows;
+}
+
+// ---------- init ----------
+(async function init() {
+  try {
+    const h = await (await fetch("/health")).json();
+    if (h.max_upload_size_mb) $("maxMb").textContent = h.max_upload_size_mb;
+  } catch (_) {}
+  try {
+    const data = await (await fetch("/demo/businesses")).json();
+    const sel = $("demoSelect"); sel.innerHTML = "";
+    (data.businesses || []).forEach(b => {
+      const o = el("option"); o.value = b.key; o.textContent = b.label; o.title = b.description; sel.appendChild(o);
+    });
+    if (!sel.options.length) { const o = el("option"); o.textContent = "No demos available"; sel.appendChild(o); }
+  } catch (_) {
+    $("demoSelect").innerHTML = "<option>Demos unavailable</option>";
+  }
+})();
+</script>
+</body>
+</html>

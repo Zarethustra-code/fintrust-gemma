@@ -1,0 +1,11 @@
+Nordic Timber Works — Cash Flow Statement
+Document Type: Cash Flow Statement
+Business Name: Nordic Timber Works
+Reporting Period: FY2025
+Currency: USD
+
+Operating Cash Flow: 200,000
+
+Monthly Net Cash Flow: 22000, 14000, 18000, 20000, 12000, 24000, 16000, 19000, 21000, 15000, 23000, 17000
+
+(Figures are illustrative and fictional — demo data only.)

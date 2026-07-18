@@ -1,0 +1,19 @@
+# Optional: run a REAL local Gemma model (GEMMA_BACKEND=local).
+#
+# Deliberately kept OUT of requirements.txt so the base app stays lightweight and
+# deployable without multi-GB downloads. Install only if you want local inference:
+#
+#   pip install -r requirements-gemma.txt
+#
+# Notes:
+# * torch from PyPI ships the CUDA build (~2+ GB). For a CPU-only install:
+#     pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   then `pip install -r requirements-gemma.txt`.
+# * The first run downloads the Gemma weights from the Hugging Face Hub and caches
+#   them under ~/.cache/huggingface. Gemma models are gated — accept the license on
+#   the model page and run `huggingface-cli login` once. Later runs are offline.
+# * `accelerate` enables device_map="auto" placement (GPU); optional on CPU.
+
+transformers>=4.44,<5.0
+torch>=2.2,<3.0
+accelerate>=0.30,<2.0

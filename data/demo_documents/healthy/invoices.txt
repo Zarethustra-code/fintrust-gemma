@@ -1,0 +1,15 @@
+Brew & Bloom Cafe — Accounts Receivable & Invoicing Summary
+Document Type: Invoice Summary
+Business Name: Brew & Bloom Cafe
+Reporting Period: FY2025
+Currency: USD
+
+Invoice Total: 1,200,000
+Paid Invoices: 1,120,000
+Unpaid Invoices: 80,000
+Overdue Invoices: 18,000
+Average Invoice Payment Delay: 22
+
+Monthly Revenue: 88000, 95000, 110000, 102000, 118000, 90000, 106000, 112000, 94000, 108000, 96000, 81000
+
+(Figures are illustrative and fictional — demo data only.)

@@ -1,0 +1,15 @@
+Apex Gadgets Ltd — Accounts Receivable & Invoicing Summary
+Document Type: Invoice Summary
+Business Name: Apex Gadgets Ltd
+Reporting Period: FY2025
+Currency: USD
+
+Invoice Total: 640,000
+Paid Invoices: 390,000
+Unpaid Invoices: 250,000
+Overdue Invoices: 250,000
+Average Invoice Payment Delay: 68
+
+(Figures are illustrative and fictional — demo data only. Note: unpaid invoices
+here intentionally do NOT match the balance-sheet accounts receivable, to
+demonstrate cross-document inconsistency detection.)

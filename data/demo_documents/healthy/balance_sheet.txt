@@ -1,0 +1,21 @@
+Brew & Bloom Cafe — Balance Sheet
+Document Type: Balance Sheet
+Business Name: Brew & Bloom Cafe
+Reporting Period: FY2025
+Currency: USD
+
+Current Assets: 380,000
+Inventory: 60,000
+Cash Balance: 210,000
+Accounts Receivable: 95,000
+Total Assets: 720,000
+
+Current Liabilities: 150,000
+Accounts Payable: 70,000
+Total Liabilities: 250,000
+Existing Debt: 180,000
+Monthly Debt Payments: 6,000
+
+Total Equity: 470,000
+
+(Figures are illustrative and fictional — demo data only.)

@@ -1,0 +1,11 @@
+TechNova Labs — Sales Invoice
+Document Type: Invoice
+Business Name: TechNova Labs
+Reporting Period: Q4 2025
+Currency: USD
+
+Invoice Total: 45,000
+
+(This single sparse document intentionally lacks the financial statements needed
+for a responsible assessment — it demonstrates the INCONCLUSIVE verdict and the
+"Insufficient data" recommendation. Figures are fictional — demo data only.)

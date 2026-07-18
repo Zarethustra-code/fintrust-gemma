@@ -1,0 +1,15 @@
+Nordic Timber Works — Income Statement
+Document Type: Income Statement
+Business Name: Nordic Timber Works
+Reporting Period: FY2025
+Currency: USD
+
+Revenue: 2,400,000
+Previous Revenue: 2,750,000
+Cost of Goods Sold: 1,700,000
+Gross Profit: 700,000
+Operating Expenses: 560,000
+Operating Profit: 140,000
+Net Profit: 60,000
+
+(Figures are illustrative and fictional — demo data only.)

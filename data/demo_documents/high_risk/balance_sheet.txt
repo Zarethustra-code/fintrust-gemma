@@ -1,0 +1,21 @@
+Apex Gadgets Ltd — Balance Sheet
+Document Type: Balance Sheet
+Business Name: Apex Gadgets Ltd
+Reporting Period: FY2025
+Currency: USD
+
+Current Assets: 90,000
+Inventory: 55,000
+Cash Balance: 12,000
+Accounts Receivable: 40,000
+Total Assets: 300,000
+
+Current Liabilities: 260,000
+Total Liabilities: 340,000
+Existing Debt: 300,000
+Monthly Debt Payments: 9,000
+
+Total Equity: -40,000
+Operating Cash Flow: -95,000
+
+(Figures are illustrative and fictional — demo data only.)

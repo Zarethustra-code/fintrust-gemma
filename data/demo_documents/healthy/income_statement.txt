@@ -1,0 +1,16 @@
+Brew & Bloom Cafe — Income Statement
+Document Type: Income Statement
+Business Name: Brew & Bloom Cafe
+Reporting Period: FY2025
+Currency: USD
+
+Revenue: 1,200,000
+Previous Revenue: 1,050,000
+Cost of Goods Sold: 540,000
+Gross Profit: 660,000
+Operating Expenses: 420,000
+Operating Profit: 240,000
+Income Tax: 48,000
+Net Profit: 180,000
+
+(Figures are illustrative and fictional — demo data only.)
