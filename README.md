@@ -108,6 +108,16 @@ All three implement the same interface, and **every backend's output is validate
 against Pydantic schemas before it can touch a report** — Gemma output is treated as
 untrusted until it passes.
 
+**Production workflow vs. the mock.** The intended production path is the full
+agentic loop in [section 6](#6-native-function-calling-workflow) driven by a **real
+Gemma model** (`local` or `api`). The `mock` backend exists **only** for the test
+suite, CI, and offline development / the zero-setup demo — it is a deterministic
+rule-based stand-in, clearly attributed as `mock` in every report's
+`processing.gemma_backend`, and is never presented as a real model result. To run
+the real model, set `GEMMA_BACKEND=local` or `api` (see
+[section 13](#13-configuring-the-real-gemma-model)); the same agentic tool-calling,
+validation, and grounding apply to every backend.
+
 ## 5. Architecture
 
 ```
@@ -167,27 +177,37 @@ the orchestration (`service.py`) stay thin.
 
 ## 6. Native function-calling workflow
 
-Gemma **never computes a financial ratio by free-form guessing**. Instead, the
-deterministic functions in `financial/metrics.py` form a **tool registry**
-(`TOOL_REGISTRY`) that the orchestration layer invokes, recording every call:
+FinTrust runs a **real, agentic tool-calling loop** — not a passive trace:
 
-```python
-calculate_current_ratio()              calculate_debt_service_coverage_ratio()
-calculate_quick_ratio()                calculate_receivables_collection_ratio()
-calculate_debt_to_equity()             calculate_overdue_invoice_ratio()
-calculate_debt_to_assets()             calculate_revenue_growth()
-calculate_gross_margin()               calculate_expense_ratio()
-calculate_net_profit_margin()          calculate_cash_reserve_coverage()
-calculate_operating_margin()           calculate_transaction_volatility()
-calculate_working_capital()            calculate_revenue_concentration()
-calculate_cash_flow_coverage()         calculate_financial_health_score()
+```
+Gemma requests deterministic financial tools (by name)
+    → orchestrator validates each request against the ToolRegistry
+    → Python executes approved tools (arguments BOUND from the validated profile)
+    → results are logged (tool, arguments, result, execution time, status)
+    → the validated outputs feed Gemma's final analyst narrative
 ```
 
-Every invocation is captured in the report's `function_calls` list with its
-**inputs, output and status** (`ok` / `skipped_missing_data`), so you can see exactly
-which numbers went into each ratio. Composite figures derived by strict accounting
-identity (e.g. `gross_profit = revenue − COGS`) are recorded the same way. This is
-the "model reasons, code computes" contract, made auditable.
+The safety contract is deliberate: **the model chooses *which* tools to call, but
+never supplies the numbers.** Each tool's arguments are bound from the validated,
+normalized profile — so the model cannot smuggle a fabricated figure into a
+calculation. Unknown tool requests are rejected; every call is timed and logged.
+
+The registry (`financial/tools.py:ToolRegistry`) exposes the spec's tools —
+`calculate_current_ratio`, `calculate_quick_ratio`, `calculate_dscr`,
+`calculate_debt_to_equity`, `calculate_working_capital`, `calculate_profit_margin`,
+and the meta `calculate_credit_score` — and the model can request any of them. The
+result is the report's **`tool_calls`** list:
+
+```json
+{ "name": "calculate_current_ratio",
+  "arguments": {"current_assets": 380000, "current_liabilities": 150000},
+  "status": "executed", "result": 2.5333, "execution_ms": 0.01, "requested_by": "mock" }
+```
+
+Separately, the full deterministic calculation trace (every ratio computed to
+populate the report, plus identity-derived composites like
+`gross_profit = revenue − COGS`) is kept in **`function_calls`**. Together they make
+the "model reasons, code computes" contract fully auditable.
 
 ## 7. Supported documents
 
@@ -198,6 +218,17 @@ the "model reasons, code computes" contract, made auditable.
 | XLSX | `openpyxl` | **Values only, formulas never evaluated** — a spreadsheet can't run code. |
 | TXT | stdlib | Plain text. |
 | PNG / JPG | optional `pytesseract` | OCR only if the optional stack is installed; otherwise the file is recorded with a clear warning. |
+
+**Multimodal preference order** (for scanned invoices, photographed receipts, bank
+statement screenshots, balance-sheet images): the pipeline tries, in order,
+(1) **Gemma multimodal** — page/photo images fed directly to a vision-capable Gemma
+model (enable with `GEMMA_MULTIMODAL=on` on the `local`/`api` backend; scanned PDFs
+are rendered to page images via optional `pdf2image`); (2) **OCR** (optional
+`pytesseract`); (3) **plain-text** extraction. OCR is only a fallback.
+`processing.multimodal_used` records whether the vision path was taken. *Note: the
+multimodal path is fully wired but is exercised only with a real vision model — it
+is not tested in this offline repo (no GPU/model), so it is documented as
+model-dependent.*
 
 Documents are classified into: `invoice`, `bank_statement`, `balance_sheet`,
 `income_statement`, `cash_flow_statement`, `general_ledger`, `tax_report`,
@@ -247,6 +278,21 @@ All thresholds live in one place (`config.py → RULE_THRESHOLDS`). Every fired 
 records its machine name, human message, inspected feature, observed value,
 threshold, points and severity. **These are prototype risk indicators, not
 regulatory lending rules.**
+
+Three more safeguards make the scores honest about *uncertainty*:
+
+- **Validated cross-document contributions.** Cross-document findings are re-checked
+  against the extracted numbers (`risk/cross_document.py`) before they can move the
+  score. A confirmed revenue-vs-deposits or invoice-vs-receivables mismatch becomes a
+  scored flag; a **currency conflict** or **conflicting reporting period** forces
+  *Manual review required* instead (no FX/no single period ⇒ don't compare). Raw
+  model observations never change the score directly.
+- **Completeness-gated anomaly.** Below `ANOMALY_MIN_COMPLETENESS` (default 0.30) the
+  Isolation-Forest contribution is **disabled entirely** (`score_breakdown.anomaly_gated`)
+  — too little was observed to trust an "unusualness" judgement.
+- **Nullable health.** `business_health_score` is **`null`** (not `50`) when no health
+  dimension could be observed, so absence of information is never dressed up as a
+  mediocre-but-real score.
 
 ## 10. Isolation Forest
 
@@ -390,12 +436,14 @@ The response shape (abridged):
   "business_health_score": 97,
   "credit_risk_score": 0,
   "risk_level": "LOW",
-  "recommendation": { "decision": "Potentially eligible", "suggested_loan_amount": 67000, "currency": "USD", "conditions": ["…"], "disclaimer": "…" },
+  "recommendation": { "decision": "Potentially eligible", "indicative_financing_capacity": 67000, "capacity_basis": "Indicative capacity = 6 months of free cash flow … — NOT a loan approval.", "suggested_loan_amount": 67000, "currency": "USD", "conditions": ["…"], "disclaimer": "…" },
   "flags": [],
-  "score_breakdown": { "rule_penalty_total": 0.0, "anomaly_score": 0.0 },
+  "score_breakdown": { "rule_penalty_total": 0.0, "anomaly_score": 0.0, "anomaly_gated": false },
   "function_calls": [ { "name": "calculate_current_ratio", "inputs": {"current_assets": 380000, "current_liabilities": 150000}, "output": 2.5333, "status": "ok" } ],
+  "tool_calls": [ { "name": "calculate_current_ratio", "arguments": {"current_assets": 380000, "current_liabilities": 150000}, "status": "executed", "result": 2.5333, "execution_ms": 0.01, "requested_by": "mock" } ],
   "cross_document_findings": [],
   "data_quality": { "completeness": 1.0, "confidence": "HIGH", "missing_fields": [], "documents_processed": 4, "warnings": [] },
+  "processing": { "gemma_backend": "mock", "gemma_connected": true, "multimodal_used": false, "tool_calls_executed": 7, "extraction_confidence": 0.9, "stage_timings_ms": {"extraction": 1.2, "scoring": 0.6}, "total_ms": 5.5 },
   "explanation": "Credit-risk score 0/100 (LOW; higher = riskier)…",
   "gemma_narrative": "The business presents a LOW credit-risk profile…",
   "gemma_backend": "mock",
@@ -432,12 +480,17 @@ pytest -q
 ```
 
 Coverage includes: the original project is untouched, file validation
-(type/size/empty/filename), document classification, extraction schema validation,
-missing-value handling, **hallucination prevention** (invented fields dropped,
-missing values stay `null`), **malformed-JSON handling**, financial-ratio math, rule
-thresholds, scoring boundaries, INCONCLUSIVE classification, data completeness, the
-mock Gemma backend, cross-document consistency, all API endpoints, the demo workflow
-and the frontend route.
+(type/size/empty/filename), **streamed/oversized-upload rejection**, document
+classification, extraction schema validation, missing-value handling,
+**hallucination prevention** (invented fields dropped, missing values stay `null`),
+**malformed-JSON handling**, financial-ratio math, rule thresholds, scoring
+boundaries, INCONCLUSIVE classification, **completeness-gated anomaly &
+nullable health**, data completeness, the mock Gemma backend, **agentic tool-calling
+(registry, validation, rejection of unknown tools, "model never supplies the
+numbers")**, **provenance candidates for conflicting values**, **cross-document
+validation → risk/manual-review**, **currency & reporting-period normalization**,
+**multimodal fallback ordering**, **processing metadata & tool-call trace**, all API
+endpoints, the demo workflow and the frontend route. (156 tests, all offline.)
 
 ## 17. Limitations
 
@@ -476,6 +529,20 @@ and the frontend route.
   bounded processing, and **no macro/formula/code execution** from uploads.
 - **Minimal logging** — document *contents* are never logged; only filenames, sizes
   and counts.
+- **No overwriting conflicting facts** — when documents disagree, every reading is
+  kept in `candidates[]` and `selection_reason` explains the choice; nothing is
+  silently discarded.
+- **The model never supplies the numbers** — in the tool-calling loop the model
+  chooses *which* tools to run; arguments are bound from the validated profile, so a
+  fabricated figure can't enter a calculation.
+- **Currency/period safety** — values in different currencies (no FX) or conflicting
+  reporting periods route to *Manual review required* rather than a bogus comparison.
+- **Streamed, bounded uploads** — files are read in chunks and rejected the moment
+  they exceed the per-file or total-request cap, so an oversized upload can't exhaust
+  memory.
+- **"Indicative financing capacity", not "loan approval"** — the sized figure is a
+  transparent, deterministic capacity with its formula stated; it never implies
+  approval.
 
 ## 19. Hackathon relevance
 

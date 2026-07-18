@@ -51,3 +51,32 @@ def extract_text_from_pdf(content: bytes) -> tuple[str, list[str]]:
         joined = joined[:MAX_DOC_TEXT_CHARS]
         warnings.append("PDF text truncated to the size limit.")
     return joined, warnings
+
+
+_MAX_RENDER_PAGES = 8
+
+
+def render_pdf_to_images(content: bytes) -> list[bytes]:
+    """Render PDF pages to PNG bytes for multimodal Gemma. [] if unavailable.
+
+    Optional: needs ``pdf2image`` + the ``poppler`` binary. Used only for scanned
+    PDFs (no text layer) when a multimodal Gemma backend is active; otherwise the
+    pipeline falls back to OCR / text. Never raises.
+    """
+    try:
+        from pdf2image import convert_from_bytes
+    except Exception:  # pragma: no cover - optional dependency
+        return []
+    try:
+        import io as _io
+
+        pages = convert_from_bytes(content, fmt="png")[:_MAX_RENDER_PAGES]
+        out: list[bytes] = []
+        for page in pages:
+            buf = _io.BytesIO()
+            page.save(buf, format="PNG")
+            out.append(buf.getvalue())
+        return out
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("PDF-to-image render failed: %s", exc)
+        return []

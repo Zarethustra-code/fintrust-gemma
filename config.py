@@ -64,6 +64,15 @@ def gemma_timeout_seconds() -> float:
         return 60.0
 
 
+def gemma_multimodal_enabled() -> bool:
+    """Whether to feed page/photo images directly to a (vision-capable) Gemma model.
+
+    Off by default: only some Gemma checkpoints are multimodal. When off, scanned
+    images fall back to OCR/text. Set GEMMA_MULTIMODAL=on with a vision model.
+    """
+    return (os.getenv("GEMMA_MULTIMODAL", "off").strip().lower() in _NARRATIVE_TRUE)
+
+
 _NARRATIVE_TRUE = {"on", "true", "1", "yes"}
 
 
@@ -127,6 +136,15 @@ W_SUPERVISED = 0.30
 # floor — a sparse profile still carries *some* anomaly signal.
 ANOMALY_COMPLETENESS_FLOOR = 0.35
 
+# Below this completeness the anomaly signal is DISABLED entirely (gated to 0):
+# too little of the profile was observed to trust an "unusualness" judgement, so
+# we don't let it move the score at all. Configurable.
+def anomaly_min_completeness() -> float:
+    try:
+        return float(os.getenv("ANOMALY_MIN_COMPLETENESS", "0.30"))
+    except ValueError:
+        return 0.30
+
 # Below this completeness AND with no confirmed rule fired, we have observed too
 # little to responsibly classify: verdict is INCONCLUSIVE, never a soothing "LOW".
 INCONCLUSIVE_COMPLETENESS = 0.45
@@ -157,6 +175,18 @@ RULE_THRESHOLDS: dict[str, dict] = {
     "negative_working_capital": {"threshold": 0.0, "points": 10.0, "severity": "MEDIUM"},
     "high_expense_ratio": {"threshold": 0.95, "points": 8.0, "severity": "MEDIUM"},
 }
+
+# --------------------------------------------------------------------------- #
+# Cross-document validation (Priority 4)
+# --------------------------------------------------------------------------- #
+# Deterministic cross-document rules. A finding only contributes to risk AFTER it
+# is validated against the extracted numbers — raw model observations never move
+# the score. Currency / period conflicts force *manual review* instead of scoring.
+CROSS_DOC_REVENUE_DEPOSIT_TOLERANCE = 0.20   # relative mismatch that counts
+CROSS_DOC_REVENUE_DEPOSIT_POINTS = 8.0
+CROSS_DOC_INVOICE_AR_TOLERANCE = 0.20
+CROSS_DOC_INVOICE_AR_POINTS = 6.0
+CROSS_DOC_DUPLICATE_INVOICE_POINTS = 10.0
 
 # --------------------------------------------------------------------------- #
 # Recommendation / deterministic loan sizing

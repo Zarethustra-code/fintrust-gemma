@@ -123,6 +123,21 @@
   .rec .amount { font-size: 15px; color: var(--green); font-weight: 700; margin-top: 2px; }
   .rec ul { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
 
+  /* Processing pipeline */
+  .statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap: 12px; margin-bottom: 16px; }
+  .stat { background: var(--panel-2); border: 1px solid var(--border); border-radius: 11px; padding: 10px 12px; }
+  .stat .k { font-size: 11.5px; color: var(--muted); }
+  .stat .v { font-size: 17px; font-weight: 750; margin-top: 2px; }
+  .dot-ok, .dot-off { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  .dot-ok { background: var(--green); } .dot-off { background: var(--muted-2); }
+  .pipeline { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .pstep { display:flex; align-items:center; gap:8px; background: var(--slate-bg); border:1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 12.5px; }
+  .pstep .pt { color: var(--muted-2); font-variant-numeric: tabular-nums; }
+  .parrow { color: var(--muted-2); font-size: 12px; }
+  .toolok { color: var(--green); font-weight: 700; }
+  .toolskip { color: var(--muted-2); }
+
   /* Metric cards */
   .metric { background: var(--panel-2); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px; }
   .metric .k { font-size: 12px; color: var(--muted); }
@@ -213,6 +228,13 @@
 
   <!-- Results -->
   <div id="results">
+    <!-- Processing pipeline -->
+    <div class="card">
+      <h2>Gemma processing pipeline</h2>
+      <div class="statgrid" id="procStats"></div>
+      <div class="pipeline" id="pipeline"></div>
+    </div>
+
     <!-- Identity + scores -->
     <div class="card">
       <h2>Business summary</h2>
@@ -285,6 +307,12 @@
     <div class="card">
       <h2>Data quality</h2>
       <div id="dataQuality"></div>
+    </div>
+
+    <!-- Agentic tool-calling -->
+    <div class="card">
+      <h2>Gemma tool-calling <span class="sub">— tools the model requested, validated &amp; executed</span></h2>
+      <div style="overflow-x:auto;"><table id="toolTable"></table></div>
     </div>
 
     <!-- Function trace -->
@@ -389,6 +417,7 @@ $("demoBtn").onclick = () => {
 
 // ---------- rendering ----------
 function render(r) {
+  renderProcessing(r.processing, r.tool_calls);
   renderIdentity(r);
   renderGauge(r.credit_risk_score, r.risk_level);
   renderHealth(r);
@@ -400,16 +429,72 @@ function render(r) {
   renderBreakdown(r.score_breakdown);
   renderExtraction(r.extracted_financials, r.documents);
   renderDataQuality(r.data_quality);
+  renderToolCalls(r.tool_calls);
   renderTrace(r.function_calls);
   $("disclaimer").textContent = r.recommendation.disclaimer;
 }
 
+const PIPELINE_STAGES = [
+  ["extraction", "Gemma extraction"],
+  ["normalize", "Normalize"],
+  ["metrics", "Metrics"],
+  ["scoring", "Rules + anomaly"],
+  ["tool_calls", "Tool calls"],
+  ["narrative", "Gemma narrative"],
+];
+function renderProcessing(p, toolCalls) {
+  p = p || {};
+  const connected = p.gemma_connected;
+  const conf = p.extraction_confidence != null ? Math.round(p.extraction_confidence * 100) + "%" : "n/a";
+  const executed = (toolCalls || []).filter(t => t.status === "executed").length;
+  const model = p.gemma_model || (p.gemma_backend === "mock" ? "deterministic mock" : "—");
+  $("procStats").innerHTML =
+    stat("Gemma backend", `<span class="${connected ? "dot-ok" : "dot-off"}"></span>${esc(p.gemma_backend || "—")}`) +
+    stat("Gemma model", esc(model)) +
+    stat("Connection", connected ? "Connected" : "Fallback") +
+    stat("Tool calls", `${executed} executed`) +
+    stat("Extraction confidence", conf) +
+    stat("Total time", (p.total_ms != null ? p.total_ms.toFixed(1) + " ms" : "—"));
+  const timings = p.stage_timings_ms || {};
+  const steps = [];
+  PIPELINE_STAGES.forEach(([key, label], i) => {
+    if (!(key in timings)) return;
+    if (steps.length) steps.push(`<span class="parrow">→</span>`);
+    steps.push(`<span class="pstep">${esc(label)} <span class="pt">${timings[key].toFixed(1)}ms</span></span>`);
+  });
+  $("pipeline").innerHTML = steps.join("");
+}
+function stat(k, v) { return `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`; }
+
+function renderToolCalls(calls) {
+  const t = $("toolTable");
+  let rows = `<tr><th>Tool</th><th>Arguments (bound from validated data)</th><th class="num">Result</th><th class="num">Time</th><th>Status</th></tr>`;
+  if (!calls || !calls.length) {
+    rows += `<tr><td colspan="5" class="empty">No tools were requested (insufficient data to call any).</td></tr>`;
+  }
+  (calls || []).forEach(c => {
+    const args = Object.entries(c.arguments || {}).map(([k, v]) => `${k}=${v == null ? "∅" : fmtNum(v, { dp: 2 })}`).join(", ");
+    const ok = c.status === "executed";
+    rows += `<tr><td><code>${esc(c.name)}</code></td><td class="src">${esc(args) || "—"}</td>` +
+      `<td class="num">${c.result == null ? "—" : fmtNum(c.result, { dp: 3 })}</td>` +
+      `<td class="num">${(c.execution_ms || 0).toFixed(2)}ms</td>` +
+      `<td class="${ok ? "toolok" : "toolskip"}">${ok ? "✓ executed" : esc(c.status.replace(/_/g, " "))}</td></tr>`;
+  });
+  t.innerHTML = rows;
+}
+
 function renderIdentity(r) {
   const b = r.business;
+  const np = b.reporting_period_normalized;
+  let periodTxt = esc(b.reporting_period || "—");
+  if (np && np.fiscal_year) {
+    periodTxt += ` <span class="src">(${esc(np.period_type)} · FY${np.fiscal_year}` +
+      (np.period_end ? ` · ends ${esc(np.period_end)}` : "") + `)</span>`;
+  }
   $("identity").innerHTML =
     `<div style="display:flex;flex-wrap:wrap;gap:22px;align-items:baseline;">
       <div><div class="src">Business</div><div style="font-size:18px;font-weight:750;">${esc(b.name || "Unknown")}</div></div>
-      <div><div class="src">Reporting period</div><div>${esc(b.reporting_period || "—")}</div></div>
+      <div><div class="src">Reporting period</div><div>${periodTxt}</div></div>
       <div><div class="src">Currency</div><div>${esc(b.currency || "—")}</div></div>
       <div><div class="src">Gemma backend</div><div>${esc(r.gemma_backend || "—")}</div></div>
     </div>`;
@@ -434,17 +519,25 @@ function renderGauge(score, level) {
 }
 
 function renderHealth(r) {
-  $("healthNum").textContent = r.business_health_score;
-  $("healthBar").style.width = r.business_health_score + "%";
+  const h = r.business_health_score;
+  if (h == null) {
+    $("healthNum").textContent = "n/a";
+    $("healthBar").style.width = "0%";
+  } else {
+    $("healthNum").textContent = h;
+    $("healthBar").style.width = h + "%";
+  }
   const pct = Math.round((r.data_quality.completeness || 0) * 100);
   $("completeNum").textContent = pct + "% complete · " + r.data_quality.confidence + " confidence";
   $("completeBar").style.width = pct + "%";
 }
 
 function renderRecommendation(rec) {
+  const amount = rec.indicative_financing_capacity != null ? rec.indicative_financing_capacity : rec.suggested_loan_amount;
   let html = `<div class="decision">${esc(rec.decision)}</div>`;
-  if (rec.suggested_loan_amount != null)
-    html += `<div class="amount">Indicative facility: ${esc(rec.currency || "")} ${fmtNum(rec.suggested_loan_amount, { money: true })}</div>`;
+  if (amount != null)
+    html += `<div class="amount">Indicative financing capacity: ${esc(rec.currency || "")} ${fmtNum(amount, { money: true })}</div>`;
+  if (rec.capacity_basis) html += `<div class="src" style="margin-top:6px;">${esc(rec.capacity_basis)}</div>`;
   if (rec.rationale) html += `<div class="src" style="margin-top:6px;">${esc(rec.rationale)}</div>`;
   if (rec.conditions && rec.conditions.length) {
     html += "<ul>" + rec.conditions.map(c => `<li>${esc(c)}</li>`).join("") + "</ul>";
@@ -552,11 +645,13 @@ function renderExtraction(ef, docs) {
   if (!keys.length) rows += `<tr><td colspan="5" class="empty">No financial values were extracted.</td></tr>`;
   for (const k of keys) {
     const v = items[k];
+    const conflict = v.candidates && v.candidates.length > 1;
+    const note = conflict ? `<div class="src">⚑ ${v.candidates.length} readings — ${esc(v.selection_reason || "")}</div>` : "";
     rows += `<tr><td>${esc(k.replace(/_/g, " "))}</td>` +
       `<td class="num">${v.value != null ? fmtNum(v.value, { money: true }) : "—"}</td>` +
       `<td>${esc(v.currency || "")}</td>` +
       `<td class="src">${esc(v.source_document || "")}</td>` +
-      `<td class="evidence">${esc(v.evidence || "")}</td></tr>`;
+      `<td class="evidence">${esc(v.evidence || "")}${note}</td></tr>`;
   }
   t.innerHTML = rows;
 

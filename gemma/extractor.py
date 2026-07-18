@@ -24,7 +24,7 @@ from pydantic import ValidationError
 from document_processing.document_service import ParsedDocument
 from gemma.client import GemmaBackend, get_gemma_client
 from gemma.schemas import CrossDocFindingOut, DocumentExtraction
-from models.financial import ExtractedFinancials, ExtractedValue
+from models.financial import ExtractedFinancials, ExtractedValue, ExtractedValueCandidate
 from models.response import CrossDocumentFinding, DocumentInfo
 
 logger = logging.getLogger("fintrust.extractor")
@@ -37,6 +37,42 @@ class ExtractionOutput:
     cross_document_findings: list[CrossDocumentFinding]
     backend: str
     warnings: list[str] = field(default_factory=list)
+    multimodal_used: bool = False
+
+
+def _conf(c: ExtractedValueCandidate) -> float:
+    return c.confidence if c.confidence is not None else 0.5
+
+
+def _select(candidates: list[ExtractedValueCandidate]) -> ExtractedValue:
+    """Promote the best candidate to the selected value, keeping all candidates.
+
+    Selection = highest confidence; ties resolve to the first document seen. When
+    several documents disagree, ``selection_reason`` records why one was chosen; when
+    they agree, it records the confirmation. Nothing is silently discarded.
+    """
+    winner = max(candidates, key=_conf)  # first max on ties (document order)
+    reason: Optional[str] = None
+    if len(candidates) > 1:
+        distinct = {round(c.value, 2) for c in candidates if c.value is not None}
+        if len(distinct) > 1:
+            reason = (
+                f"Selected the highest-confidence reading ({_conf(winner):.2f}) from "
+                f"'{winner.source_document}' among {len(candidates)} conflicting readings."
+            )
+        else:
+            reason = f"Same value confirmed by {len(candidates)} document(s)."
+    return ExtractedValue(
+        value=winner.value,
+        currency=winner.currency,
+        period=winner.period,
+        source_document=winner.source_document,
+        location=winner.location,
+        confidence=winner.confidence,
+        evidence=winner.evidence,
+        candidates=list(candidates),
+        selection_reason=reason,
+    )
 
 
 def _validate_extraction(raw: dict, filename: str) -> tuple[DocumentExtraction, list[str]]:
@@ -63,15 +99,18 @@ def extract_all(
     per_doc_facts: list[dict] = []
     warnings: list[str] = []
 
-    # field -> (ExtractedValue, confidence) currently chosen.
-    merged: dict[str, tuple[ExtractedValue, float]] = {}
+    # field -> every reading (candidate) across documents; the winner is chosen
+    # afterwards and the losers are preserved for provenance (never overwritten).
+    candidates_by_field: dict[str, list[ExtractedValueCandidate]] = {}
+    multimodal_used = False
     business_name: Optional[str] = None
     reporting_period: Optional[str] = None
     currency: Optional[str] = None
     series: dict[str, list[float]] = {}
 
     for doc in parsed_docs:
-        raw = client.extract(doc.filename, doc.text) if doc.text.strip() else {}
+        raw, used_mm = _extract_one(client, doc)
+        multimodal_used = multimodal_used or used_mm
         extraction, extra_warnings = _validate_extraction(raw, doc.filename)
 
         # Prefer the extractor's type; if unknown, ask the classifier explicitly.
@@ -103,21 +142,17 @@ def extract_all(
             if raw_val.value is None:
                 continue
             doc_values[fieldname] = raw_val.value
-            confidence = raw_val.confidence if raw_val.confidence is not None else 0.5
-            existing = merged.get(fieldname)
-            if existing is None or confidence > existing[1]:
-                merged[fieldname] = (
-                    ExtractedValue(
-                        value=raw_val.value,
-                        currency=raw_val.currency or extraction.currency,
-                        period=raw_val.period or extraction.reporting_period,
-                        source_document=doc.filename,
-                        location=raw_val.location,
-                        confidence=raw_val.confidence,
-                        evidence=raw_val.evidence,
-                    ),
-                    confidence,
+            candidates_by_field.setdefault(fieldname, []).append(
+                ExtractedValueCandidate(
+                    value=raw_val.value,
+                    currency=raw_val.currency or extraction.currency,
+                    period=raw_val.period or extraction.reporting_period,
+                    source_document=doc.filename,
+                    location=raw_val.location,
+                    confidence=raw_val.confidence,
+                    evidence=raw_val.evidence,
                 )
+            )
 
         for series_field, values in extraction.series.items():
             if values and series_field not in series:
@@ -135,7 +170,7 @@ def extract_all(
         business_name=business_name,
         reporting_period=reporting_period,
         currency=currency,
-        line_items={name: ev for name, (ev, _) in merged.items()},
+        line_items={name: _select(cands) for name, cands in candidates_by_field.items()},
         series=series,
     )
 
@@ -147,7 +182,26 @@ def extract_all(
         cross_document_findings=cross_findings,
         backend=client.name,
         warnings=warnings,
+        multimodal_used=multimodal_used,
     )
+
+
+def _extract_one(client: GemmaBackend, doc: ParsedDocument) -> tuple[dict, bool]:
+    """Extract from one document following the preferred order.
+
+    1. Multimodal Gemma (page/photo images) when the backend supports it.
+    2. OCR / plain-text extraction (``doc.text``) otherwise.
+
+    Returns (raw_extraction_dict, used_multimodal).
+    """
+    if doc.images and client.supports_multimodal:
+        raw = client.extract_multimodal(doc.filename, doc.images)
+        if raw is not None:
+            return raw, True
+        # multimodal returned nothing usable -> fall back to text below
+    if doc.text.strip():
+        return client.extract(doc.filename, doc.text), False
+    return {}, False
 
 
 def _cross_document(client: GemmaBackend, per_doc_facts: list[dict]) -> list[CrossDocumentFinding]:

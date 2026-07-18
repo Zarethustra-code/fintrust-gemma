@@ -61,6 +61,9 @@ class BusinessInfo(BaseModel):
 
     name: Optional[str] = None
     reporting_period: Optional[str] = None
+    reporting_period_normalized: Optional[dict] = Field(
+        None, description="Structured period: fiscal_year, period_type, period_start, period_end."
+    )
     currency: Optional[str] = None
 
 
@@ -163,6 +166,11 @@ class ScoreBreakdown(BaseModel):
     completeness_factor: float = Field(
         1.0, description="Down-weight applied to the anomaly contribution (>= floor)."
     )
+    anomaly_gated: bool = Field(
+        False,
+        description="True when the anomaly signal was disabled because data completeness "
+        "was below the configured floor (too little observed to trust it).",
+    )
     health_components: dict[str, float] = Field(
         default_factory=dict,
         description="Named contributions that make up the business-health score.",
@@ -180,6 +188,45 @@ class FunctionCall(BaseModel):
     output: Optional[float] = None
     status: str = Field("ok", description="'ok' or 'skipped_missing_data'.")
     note: Optional[str] = None
+
+
+class ToolCall(BaseModel):
+    """Record of one tool the model requested and the orchestrator handled.
+
+    This is the *agentic* tool-calling history: Gemma (or the mock) requests a
+    deterministic financial tool by name with arguments; the orchestrator validates
+    the request against the ToolRegistry, executes approved tools, and feeds the
+    result back to the model. Every step is logged for full auditability.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    name: str = Field(..., description="Requested tool name.")
+    arguments: dict[str, Optional[float]] = Field(default_factory=dict)
+    status: str = Field(
+        ..., description="executed | rejected_unknown_tool | rejected_invalid_args | skipped_missing_data."
+    )
+    result: Optional[float] = None
+    execution_ms: float = Field(0.0, description="Wall-clock execution time in milliseconds.")
+    requested_by: str = Field("gemma", description="Who requested the tool (gemma backend name).")
+    note: Optional[str] = None
+
+
+class ProcessingInfo(BaseModel):
+    """Observability metadata for the demo/UI: backend, timings, tool count, confidence."""
+
+    model_config = {"extra": "forbid"}
+
+    gemma_backend: str = "mock"
+    gemma_model: Optional[str] = None
+    gemma_connected: bool = False
+    multimodal_used: bool = False
+    tool_calls_executed: int = 0
+    extraction_confidence: Optional[float] = Field(
+        None, description="Mean confidence of the extracted values (0-1), if available."
+    )
+    stage_timings_ms: dict[str, float] = Field(default_factory=dict)
+    total_ms: float = 0.0
 
 
 class CrossDocumentFinding(BaseModel):
@@ -204,8 +251,18 @@ class Recommendation(BaseModel):
         description="Insufficient data / Manual review required / Potentially eligible / "
         "Elevated risk / Not recommended based on available evidence.",
     )
+    indicative_financing_capacity: Optional[float] = Field(
+        None,
+        description="Deterministically-computed indicative financing capacity (NOT an approval), "
+        "only when the data supports it. See capacity_basis for the formula.",
+    )
+    capacity_basis: Optional[str] = Field(
+        None, description="Plain-language explanation of how the capacity figure was computed."
+    )
     suggested_loan_amount: Optional[float] = Field(
-        None, description="Deterministically-sized indicative amount, only when data supports it."
+        None,
+        description="DEPRECATED alias of indicative_financing_capacity (kept for backward "
+        "compatibility). Mirrors the same value; does not imply loan approval.",
     )
     currency: Optional[str] = None
     conditions: list[str] = Field(default_factory=list)
@@ -236,8 +293,10 @@ class FinTrustReport(BaseModel):
     extracted_financials: ExtractedFinancials = Field(default_factory=ExtractedFinancials)
     metrics: FinancialMetrics = Field(default_factory=FinancialMetrics)
 
-    business_health_score: int = Field(
-        ..., ge=0, le=100, description="0 = weak financial health, 100 = strong."
+    business_health_score: Optional[int] = Field(
+        None, ge=0, le=100,
+        description="0 = weak financial health, 100 = strong. NULL when no health "
+        "dimension could be observed (insufficient information) — not 50.",
     )
     credit_risk_score: int = Field(
         ..., ge=0, le=100, description="0 = lower observed risk, 100 = higher observed risk."
@@ -247,9 +306,20 @@ class FinTrustReport(BaseModel):
     recommendation: Recommendation
     flags: list[Flag] = Field(default_factory=list)
     score_breakdown: ScoreBreakdown = Field(default_factory=ScoreBreakdown)
-    function_calls: list[FunctionCall] = Field(default_factory=list)
+    function_calls: list[FunctionCall] = Field(
+        default_factory=list,
+        description="Deterministic metric computations run to populate the report (the "
+        "full calculation trace).",
+    )
+    tool_calls: list[ToolCall] = Field(
+        default_factory=list,
+        description="Agentic tool-calling history: tools the model requested, validated and executed.",
+    )
     cross_document_findings: list[CrossDocumentFinding] = Field(default_factory=list)
     data_quality: DataQuality = Field(default_factory=DataQuality)
+    processing: Optional[ProcessingInfo] = Field(
+        None, description="Observability metadata: backend, timings, tool count, extraction confidence."
+    )
 
     explanation: str = Field(..., description="Deterministic plain-language justification.")
     gemma_narrative: Optional[str] = Field(

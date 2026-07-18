@@ -81,16 +81,37 @@ SERIES_FIELDS: dict[str, str] = {
 }
 
 
-class ExtractedValue(BaseModel):
-    """A single financial value read from a document, with its provenance.
+class ExtractedValueCandidate(BaseModel):
+    """One candidate reading of a financial value (before selection).
 
-    ``value`` may be ``None`` when the model located the label but could not read a
-    number — we surface the uncertainty rather than invent a figure.
+    When several documents report the same field, every reading is kept as a
+    candidate so nothing is silently overwritten; the winner is promoted to the
+    :class:`ExtractedValue` and the reason recorded.
     """
 
     model_config = {"extra": "forbid"}
 
-    value: Optional[float] = Field(None, description="The numeric value, or null if unreadable.")
+    value: Optional[float] = None
+    currency: Optional[str] = None
+    period: Optional[str] = None
+    source_document: Optional[str] = None
+    location: Optional[str] = None
+    confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
+    evidence: Optional[str] = None
+
+
+class ExtractedValue(BaseModel):
+    """A single financial value read from a document, with its provenance.
+
+    ``value`` may be ``None`` when the model located the label but could not read a
+    number — we surface the uncertainty rather than invent a figure. When the same
+    field was read from more than one document, every reading is preserved in
+    ``candidates`` and ``selection_reason`` explains why this one was chosen.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    value: Optional[float] = Field(None, description="The selected numeric value, or null if unreadable.")
     currency: Optional[str] = Field(None, description="ISO-ish currency code/symbol if stated.")
     period: Optional[str] = Field(None, description="Reporting period this value belongs to.")
     source_document: Optional[str] = Field(None, description="Filename it was read from.")
@@ -100,6 +121,13 @@ class ExtractedValue(BaseModel):
     )
     evidence: Optional[str] = Field(
         None, description="Short verbatim snippet supporting the value (may be truncated)."
+    )
+    candidates: list[ExtractedValueCandidate] = Field(
+        default_factory=list,
+        description="All readings of this field across documents (>=2 means a conflict was resolved).",
+    )
+    selection_reason: Optional[str] = Field(
+        None, description="Why this value was selected over other candidates, when there were several."
     )
 
 

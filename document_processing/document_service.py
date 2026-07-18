@@ -49,7 +49,12 @@ _INJECTION_PATTERNS = [
 
 @dataclass
 class ParsedDocument:
-    """A validated, parsed upload ready for extraction."""
+    """A validated, parsed upload ready for extraction.
+
+    ``images`` carries page/photo bytes for the multimodal path (see the extractor):
+    when a multimodal Gemma backend is active these are fed to the model directly;
+    otherwise the pipeline falls back to the OCR/text in ``text``.
+    """
 
     filename: str
     text: str
@@ -57,6 +62,7 @@ class ParsedDocument:
     document_type: str = "unknown_financial_document"
     status: str = "processed"
     warnings: list[str] = field(default_factory=list)
+    images: list[bytes] = field(default_factory=list)
 
 
 def detect_injection_markers(text: str) -> list[str]:
@@ -87,16 +93,40 @@ def _parse_by_extension(safe_name: str, content: bytes) -> tuple[str, list[str]]
     return "", [f"No parser for '{ext}'."]
 
 
+def _collect_images(safe_name: str, content: bytes, text: str) -> tuple[list[bytes], list[str]]:
+    """Image bytes for the multimodal path, following the preferred order.
+
+    1. Photographed / scanned images (PNG/JPG) -> the raw image.
+    2. Scanned PDFs (no text layer) -> rendered page images (optional pdf2image).
+    Text-bearing documents carry no images (text extraction is sufficient).
+    """
+    ext = os.path.splitext(safe_name)[1].lower()
+    if ext in (".png", ".jpg", ".jpeg"):
+        return [content], []
+    if ext == ".pdf" and not text.strip():
+        from document_processing.pdf_parser import render_pdf_to_images
+
+        images = render_pdf_to_images(content)
+        if images:
+            return images, [
+                f"Scanned PDF: rendered {len(images)} page image(s) for multimodal "
+                "extraction (used only when a multimodal Gemma backend is active)."
+            ]
+    return [], []
+
+
 def parse_document(uploaded: UploadedFile) -> ParsedDocument:
     """Validate + parse a single upload. Raises FileValidationError if invalid."""
     safe_name = validate_upload(uploaded)  # raises on any violation
     text, warnings = _parse_by_extension(safe_name, uploaded.content)
-    warnings = list(warnings) + detect_injection_markers(text)
+    images, image_warnings = _collect_images(safe_name, uploaded.content, text)
+    warnings = list(warnings) + image_warnings + detect_injection_markers(text)
     return ParsedDocument(
         filename=safe_name,
         text=text,
         size_bytes=uploaded.size_bytes,
         warnings=warnings,
+        images=images,
     )
 
 

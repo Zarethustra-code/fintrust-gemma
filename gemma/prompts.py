@@ -77,6 +77,24 @@ def build_extraction_prompt(filename: str, text: str) -> str:
     )
 
 
+def build_multimodal_extraction_prompt(filename: str) -> str:
+    """Extraction instruction for the multimodal path (the document is the attached images)."""
+    field_lines = "\n".join(f"    - {name}: {label}" for name, label in LINE_ITEM_FIELDS.items())
+    types = ", ".join(DOCUMENT_TYPES)
+    return (
+        f"The attached image(s) are the page(s) of a financial document named '{filename}'. "
+        "Read them and extract structured financial data as a single JSON object with the shape:\n"
+        f'{{"document_type": one of [{types}], "business_name": string|null, '
+        '"reporting_period": string|null, "currency": string|null, '
+        '"line_items": {"<field>": {"value": number|null, "currency": string|null, '
+        '"period": string|null, "location": string|null, "confidence": 0..1, "evidence": "snippet"}}, '
+        '"series": {"<series_field>": [numbers...]}}.\n\n'
+        "Only use these line-item field names (omit any not present):\n"
+        f"{field_lines}\n\n"
+        "Return null for anything not clearly legible; never guess. Respond with JSON only."
+    )
+
+
 def build_classification_prompt(filename: str, text: str) -> str:
     """Prompt Gemma to classify a single document."""
     types = ", ".join(DOCUMENT_TYPES)
@@ -109,6 +127,29 @@ def build_cross_document_prompt(per_doc_facts: list[dict]) -> str:
         'one of [INFO, LOW, MEDIUM, HIGH], "documents": [filenames], "evidence": string}]}. '
         "If there are no conflicts, return an empty list.\n\n"
         f"FACTS:\n{facts_json}"
+    )
+
+
+def build_tool_selection_prompt(available_fields: list[str], tool_specs: list[dict]) -> str:
+    """Ask Gemma which deterministic financial tools to call.
+
+    The model only chooses tool *names*; it never supplies the numbers — those are
+    bound from the validated profile by the orchestrator. This keeps the model from
+    injecting fabricated figures into a calculation.
+    """
+    import json
+
+    tools_block = json.dumps(tool_specs, indent=2)
+    fields = ", ".join(available_fields) or "(none)"
+    return (
+        "You are a credit analyst deciding which deterministic financial tools to run "
+        "for this SME. You do NOT compute anything yourself and you do NOT provide the "
+        "numbers — the system binds each tool's arguments from validated financial data. "
+        "Choose every tool whose required arguments are available for this business.\n\n"
+        f"Available financial fields: {fields}\n\n"
+        f"Tools (name, description, required argument fields):\n{tools_block}\n\n"
+        'Respond with a single JSON object: {"tools": ["tool_name", ...]}. '
+        "Only use tool names from the list above."
     )
 
 

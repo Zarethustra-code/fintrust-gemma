@@ -6,6 +6,7 @@ from models.financial import (
     SIGNED_FIELDS,
     ExtractedFinancials,
     ExtractedValue,
+    ExtractedValueCandidate,
     FinancialProfile,
 )
 from models.request import DemoRequest, ScoreRequest
@@ -20,9 +21,11 @@ from models.response import (
     FinTrustReport,
     Flag,
     FunctionCall,
+    ProcessingInfo,
     Recommendation,
     RiskLevel,
     ScoreBreakdown,
+    ToolCall,
 )
 
 __all__ = [
@@ -31,6 +34,7 @@ __all__ = [
     "SIGNED_FIELDS",
     "ExtractedFinancials",
     "ExtractedValue",
+    "ExtractedValueCandidate",
     "FinancialProfile",
     "DemoRequest",
     "ScoreRequest",
@@ -44,7 +48,9 @@ __all__ = [
     "FinTrustReport",
     "Flag",
     "FunctionCall",
+    "ProcessingInfo",
     "Recommendation",
     "RiskLevel",
     "ScoreBreakdown",
+    "ToolCall",
 ]

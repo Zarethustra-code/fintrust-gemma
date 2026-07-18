@@ -48,7 +48,9 @@ def build_narrative_facts(report: FinTrustReport) -> dict:
         "business_name": report.business.name,
         "risk_level": report.risk_level.value,
         "credit_risk_score": int(report.credit_risk_score),
-        "business_health_score": int(report.business_health_score),
+        "business_health_score": (
+            int(report.business_health_score) if report.business_health_score is not None else None
+        ),
         "confidence": report.data_quality.confidence.value,
         "data_completeness_pct": round(report.data_quality.completeness * 100),
         "top_flags": [f.message for f in sorted(report.flags, key=lambda x: x.points, reverse=True)[:3]],

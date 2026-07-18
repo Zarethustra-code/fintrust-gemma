@@ -3,33 +3,32 @@
 Produces two *independent* scores from one profile:
 
 * ``credit_risk_score`` (0 = lower observed risk, 100 = higher) —
-      clamp( rule_penalty_total
+      clamp( rule_penalty_total (rules + validated cross-document findings)
            + W_ANOMALY * anomaly_score * completeness_factor
            + W_SUPERVISED * supervised_prob*100 , 0, 100 )
   Rule penalties enter at full strength (confirmed, observed conditions); the ML
-  anomaly signal is down-weighted by data completeness so a sparse profile can't
-  look risky merely for being sparse.
+  anomaly signal is down-weighted by data completeness and **disabled entirely**
+  below ``anomaly_min_completeness`` — too little was observed to trust it.
 
 * ``business_health_score`` (0 = weak, 100 = strong) — a **separate** weighted
-  average of observed financial-health dimensions (profitability, liquidity,
-  leverage, coverage, cash flow, growth). It is NOT ``100 - risk`` because the two
-  measure different things: a data-poor firm can be low-risk-by-absence yet have an
-  unknown/weak health picture, and confirmed red flags penalize risk more sharply
-  than they erode the health average.
+  average of observed financial-health dimensions. It is ``None`` (not 50) when no
+  health dimension could be observed, so absence of information is never dressed up
+  as a mediocre-but-real score. It is NOT ``100 - risk``.
 
-Verdict is INCONCLUSIVE when too little was observed and no confirmed rule fired —
-a low score there reflects missing data, not verified safety.
+Verdict is INCONCLUSIVE when too little was observed and no confirmed rule fired.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Optional
 
 from config import (
     ANOMALY_COMPLETENESS_FLOOR,
     INCONCLUSIVE_COMPLETENESS,
     W_ANOMALY,
     W_SUPERVISED,
+    anomaly_min_completeness,
 )
 from financial.feature_extractor import FeatureSet
 from models.financial import FinancialProfile
@@ -52,7 +51,6 @@ def _clamp01(x: float) -> float:
 
 
 def _lin(v: float, lo: float, hi: float) -> float:
-    """Linear normalize v from [lo,hi] to [0,1] (clamped)."""
     if hi == lo:
         return 0.0
     return _clamp01((v - lo) / (hi - lo))
@@ -61,7 +59,7 @@ def _lin(v: float, lo: float, hi: float) -> float:
 @dataclass
 class ScoringResult:
     credit_risk_score: int
-    business_health_score: int
+    business_health_score: Optional[int]
     risk_level: RiskLevel
     flags: list[Flag]
     breakdown: ScoreBreakdown
@@ -71,8 +69,8 @@ class ScoringResult:
     health_components: dict[str, float] = field(default_factory=dict)
 
 
-def _score_health(metrics: FinancialMetrics) -> tuple[int, dict[str, float]]:
-    """Weighted average of observed health dimensions (0-100). Missing = excluded."""
+def _score_health(metrics: FinancialMetrics) -> tuple[Optional[int], dict[str, float]]:
+    """Weighted average of observed health dimensions (0-100), or None if none observed."""
     entries: list[tuple[str, float, float]] = []  # (name, weight, subscore 0-1)
 
     if metrics.net_profit_margin is not None:
@@ -93,7 +91,7 @@ def _score_health(metrics: FinancialMetrics) -> tuple[int, dict[str, float]]:
 
     total_weight = sum(w for _, w, _ in entries)
     if total_weight == 0:
-        return 50, {}  # nothing observed -> neutral, completeness will flag it
+        return None, {}  # nothing observed -> health is unknown, not "50"
     health01 = sum(w * s for _, w, s in entries) / total_weight
     components = {name: round(sub * 100, 1) for name, _, sub in entries}
     return int(round(health01 * 100)), components
@@ -121,16 +119,24 @@ class CreditScorer:
         feature_set: FeatureSet,
         metrics: FinancialMetrics,
         profile: FinancialProfile,
+        extra_flags: Optional[list[Flag]] = None,
     ) -> ScoringResult:
-        # 1) Interpretable rule penalties (full strength).
-        flags = rules_mod.evaluate_rules(metrics, profile)
+        # 1) Interpretable rule penalties (full strength) + validated cross-document
+        #    findings (already validated deterministically before reaching here).
+        flags = rules_mod.evaluate_rules(metrics, profile) + list(extra_flags or [])
         rule_total = rules_mod.total_penalty(flags)
 
-        # 2) Isolation Forest anomaly, down-weighted by data completeness.
+        # 2) Isolation Forest anomaly, down-weighted by completeness and gated off
+        #    when too little of the profile was observed to trust it.
         anomaly_score = self.anomaly.score(feature_set.vector)
         completeness = feature_set.data_completeness
         completeness_factor = max(ANOMALY_COMPLETENESS_FLOOR, completeness)
-        anomaly_contribution = W_ANOMALY * anomaly_score * completeness_factor
+        if completeness < anomaly_min_completeness():
+            anomaly_contribution = 0.0
+            anomaly_gated = True
+        else:
+            anomaly_contribution = W_ANOMALY * anomaly_score * completeness_factor
+            anomaly_gated = False
 
         # 3) Optional supervised probability.
         supervised01 = self.supervised.predict_proba(feature_set.vector)
@@ -144,7 +150,7 @@ class CreditScorer:
         raw_total = rule_total + anomaly_contribution + supervised_contribution
         credit_risk = int(round(max(0.0, min(100.0, raw_total))))
 
-        # 4) Independent business-health score.
+        # 4) Independent business-health score (None when nothing observed).
         health, health_components = _score_health(metrics)
 
         confidence = _confidence(completeness)
@@ -164,13 +170,14 @@ class CreditScorer:
             supervised_contribution=round(supervised_contribution, 2),
             data_completeness=round(completeness, 3),
             completeness_factor=round(completeness_factor, 3),
+            anomaly_gated=anomaly_gated,
             health_components=health_components,
             raw_total=round(raw_total, 2),
         )
 
         explanation = self._explain(
-            credit_risk, health, risk_level, flags, anomaly_score,
-            anomaly_contribution, completeness, confidence, feature_set,
+            credit_risk, health, risk_level, flags, anomaly_score, anomaly_contribution,
+            anomaly_gated, completeness, confidence, feature_set,
         )
         return ScoringResult(
             credit_risk_score=credit_risk,
@@ -187,15 +194,17 @@ class CreditScorer:
     @staticmethod
     def _explain(
         credit_risk: int,
-        health: int,
+        health: Optional[int],
         level: RiskLevel,
         flags: list[Flag],
         anomaly_score: float,
         anomaly_contribution: float,
+        anomaly_gated: bool,
         completeness: float,
         confidence: Confidence,
         feature_set: FeatureSet,
     ) -> str:
+        health_txt = f"{health}/100" if health is not None else "not computable (insufficient data)"
         parts: list[str] = []
         if level == RiskLevel.INCONCLUSIVE:
             parts.append(
@@ -207,7 +216,7 @@ class CreditScorer:
         else:
             parts.append(
                 f"Credit-risk score {credit_risk}/100 ({level.value}; higher = riskier). "
-                f"Business-health score {health}/100 (higher = stronger)."
+                f"Business-health score {health_txt} (higher = stronger)."
             )
         if flags:
             top = sorted(flags, key=lambda f: f.points, reverse=True)
@@ -215,11 +224,18 @@ class CreditScorer:
             parts.append(f"Rule-based risk drivers: {drivers}")
         else:
             parts.append("No deterministic risk rules were triggered on the observed data.")
-        parts.append(
-            f"The Isolation Forest rated the profile {anomaly_score:.0f}/100 on how unusual "
-            f"it is versus healthy SMEs, adding {anomaly_contribution:.1f} points "
-            "(down-weighted by data completeness)."
-        )
+        if anomaly_gated:
+            parts.append(
+                f"The Isolation Forest rated the profile {anomaly_score:.0f}/100 on unusualness, "
+                "but its contribution was disabled because too little of the profile was observed "
+                "to trust it."
+            )
+        else:
+            parts.append(
+                f"The Isolation Forest rated the profile {anomaly_score:.0f}/100 on how unusual "
+                f"it is versus healthy SMEs, adding {anomaly_contribution:.1f} points "
+                "(down-weighted by data completeness)."
+            )
         if feature_set.imputed_features:
             parts.append(
                 f"Data completeness {completeness * 100:.0f}% ({confidence.value} confidence): "

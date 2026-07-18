@@ -208,14 +208,25 @@ def mock_cross_document(per_doc_facts: list[dict]) -> list[dict]:
             "evidence": None,
         })
 
-    # Reporting-period mismatch.
-    periods = {f.get("reporting_period") for f in per_doc_facts if f.get("reporting_period")}
-    if len(periods) > 1:
+    # Reporting-period mismatch — compared SEMANTICALLY (normalized), so "FY2025"
+    # and "year ended 31 Dec 2025" are the same period, not a mismatch.
+    from financial.period import normalize_period, periods_conflict
+
+    dated = [(f["filename"], normalize_period(f.get("reporting_period")))
+             for f in per_doc_facts if f.get("reporting_period")]
+    conflict_docs: set[str] = set()
+    for i in range(len(dated)):
+        for j in range(i + 1, len(dated)):
+            if periods_conflict(dated[i][1], dated[j][1]):
+                conflict_docs.update({dated[i][0], dated[j][0]})
+    if conflict_docs:
+        raws = sorted({str(f.get("reporting_period")) for f in per_doc_facts
+                       if f["filename"] in conflict_docs})
         findings.append({
             "type": "reporting_period_mismatch",
-            "message": f"Documents cite different reporting periods: {', '.join(sorted(str(p) for p in periods))}.",
-            "severity": "LOW",
-            "documents": [f["filename"] for f in per_doc_facts if f.get("reporting_period")],
+            "message": f"Documents cite conflicting reporting periods: {', '.join(raws)}.",
+            "severity": "MEDIUM",
+            "documents": sorted(conflict_docs),
             "evidence": None,
         })
 

@@ -34,10 +34,17 @@ from config import (
     DISCLAIMER,
     MAX_FILES_PER_REQUEST,
     gemma_backend,
+    max_upload_size_bytes,
     max_upload_size_mb,
 )
 from document_processing.document_service import ParsedDocument, process_uploads
-from document_processing.file_validator import ALLOWED_EXTENSIONS_HELP, FileValidationError, UploadedFile
+from document_processing.file_validator import (
+    ALLOWED_EXTENSIONS_HELP,
+    FileValidationError,
+    UploadedFile,
+    sanitize_filename,
+    validate_batch_count,
+)
 from gemma.client import get_gemma_client
 from models.request import DemoRequest, ScoreRequest
 from models.response import ExtractionResponse, FinTrustReport
@@ -71,12 +78,39 @@ def _demo_cache_ttl() -> float:
 _demo_cache = TTLCache(_demo_cache_ttl, max_entries=32)
 
 
+_READ_CHUNK = 1 << 20  # 1 MiB
+
+
 async def _read_uploads(files: list[UploadFile]) -> list[UploadedFile]:
-    """Read the multipart uploads into memory (bounded by the per-file size cap)."""
+    """Stream uploads into memory, enforcing size limits BEFORE loading a whole file.
+
+    Reads each file in chunks and aborts as soon as the per-file cap or the total
+    request cap is exceeded, so an oversized upload is rejected without buffering it
+    all. Raises :class:`FileValidationError` (surfaced as 400 by the endpoints).
+    """
+    validate_batch_count(len(files))  # reject empty / too-many before reading anything
+    per_file_cap = max_upload_size_bytes()
+    total_cap = per_file_cap * MAX_FILES_PER_REQUEST
     uploads: list[UploadedFile] = []
+    total = 0
     for f in files:
-        content = await f.read()
-        uploads.append(UploadedFile(filename=f.filename or "upload", content=content, content_type=f.content_type))
+        buf = bytearray()
+        while True:
+            chunk = await f.read(_READ_CHUNK)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            total += len(chunk)
+            if len(buf) > per_file_cap:
+                raise FileValidationError(
+                    f"File '{sanitize_filename(f.filename)}' exceeds the "
+                    f"{max_upload_size_mb()} MB per-file limit."
+                )
+            if total > total_cap:
+                raise FileValidationError("Total upload size exceeds the request limit.")
+        uploads.append(
+            UploadedFile(filename=f.filename or "upload", content=bytes(buf), content_type=f.content_type)
+        )
     return uploads
 
 
@@ -139,8 +173,8 @@ async def analyze(
     files: list[UploadFile] = File(..., description="One or more financial documents."),
     include_narrative: Optional[bool] = Form(None),
 ) -> FinTrustReport:
-    uploads = await _read_uploads(files)
     try:
+        uploads = await _read_uploads(files)
         return await asyncio.to_thread(_analyze_uploads, uploads, include_narrative)
     except FileValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -155,8 +189,8 @@ async def analyze(
 async def extract(
     files: list[UploadFile] = File(..., description="One or more financial documents."),
 ) -> ExtractionResponse:
-    uploads = await _read_uploads(files)
     try:
+        uploads = await _read_uploads(files)
         parsed = await asyncio.to_thread(process_uploads, uploads)
         return await asyncio.to_thread(extract_documents, parsed)
     except FileValidationError as exc:
